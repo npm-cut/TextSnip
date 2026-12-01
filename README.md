@@ -1,5 +1,7 @@
 # TextSnip
 
+[![CI](https://github.com/npm-cut/TextSnip/actions/workflows/ci.yml/badge.svg)](https://github.com/npm-cut/TextSnip/actions/workflows/ci.yml)
+
 A small Windows tray app that copies text from anywhere on your screen. Press a hotkey, drag a rectangle over the text you want (a video, an image, a PDF that cannot be selected, a dialog box) and it lands on your clipboard.
 
 Recognition runs entirely on your PC with the OCR engine built into Windows. Nothing is uploaded and no account or API key is needed.
