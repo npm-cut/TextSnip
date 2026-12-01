@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>TextSnip</RootNamespace>
+    <AssemblyName>TextSnip</AssemblyName>
+    <ApplicationIcon>Assets\TextSnip.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+    <Product>TextSnip</Product>
+    <Description>Copies text from anywhere on the screen using Windows OCR.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\TextSnip.ico" LogicalName="TextSnip.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TextSnip.Core\TextSnip.Core.csproj" />
+  </ItemGroup>
+
+</Project>

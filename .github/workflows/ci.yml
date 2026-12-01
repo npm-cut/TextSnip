@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    name: Build and test
+    # The app targets Windows (WinForms + Windows OCR), so it has to be built on Windows.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build TextSnip.slnx --configuration Release
+      - name: Test
+        run: dotnet test TextSnip.slnx --configuration Release --no-build
