@@ -4,7 +4,9 @@
 
 A small Windows tray app that copies text from anywhere on your screen. Press a hotkey, drag a rectangle over the text you want (a video, an image, a PDF that cannot be selected, a dialog box) and it lands on your clipboard.
 
-Recognition runs entirely on your PC with the OCR engine built into Windows. Nothing is uploaded and no account or API key is needed.
+It can also **translate** what you select: the translation appears in a small window right next to it.
+
+Recognition runs entirely on your PC with the OCR engine built into Windows, and plain copying never uploads anything. Only translation goes online (see [Translation](#translation)). No account or API key is needed.
 
 > Windows PowerToys includes a similar *Text Extractor*. TextSnip is a learning project that is meant to grow into a screen-text toolkit (see the [roadmap](#roadmap)).
 
@@ -15,13 +17,26 @@ Recognition runs entirely on your PC with the OCR engine built into Windows. Not
 3. Drag over the text. Press **Esc** or right-click to cancel.
 4. The text is copied and a notification shows a preview.
 
+To translate instead, press **Ctrl+Alt+Y** (or use *Translate text from screen* in the tray menu) and drag over the text. The translation opens in a small window under the selection and is also copied. Drag the window by its top bar to move it and pull any edge to resize it; it stays open until you close it with **Esc** or the ✕, so you can keep several. It has buttons to copy the translation or the original.
+
+TextSnip keeps the structure of the text: titles, paragraphs and list items stay separate, both when copying and when translating. It works this out from where each line is on the screen (gaps, text size, short lines, bullets), so unusual layouts such as several columns or tables may come out flattened.
+
 Tray menu options:
 
 - **Start with Windows**: runs TextSnip when you sign in, silently and without admin rights. It is stored in your own user profile and you can turn it off here at any time. It is only available when you run `TextSnip.exe` (not through `dotnet run`), and if you move the `.exe` afterwards, switch the option off and on again.
-- **Join lines into paragraphs**: merges the lines of a paragraph and rejoins words split with a hyphen at the end of a line. Off by default, which keeps the original line breaks.
+- **Join lines into paragraphs**: merges the lines that are only wrapped (same sentence) and rejoins words split with a hyphen at the end of a line, while titles, paragraphs and list items stay separate. Off by default, which keeps every line break. Translation always joins them, because a sentence cut in two translates badly.
 - **Recognition language**: pick one of the OCR languages installed in Windows, or leave it on automatic to use your Windows languages.
+- **Translate to**: the language translations are written in. The original language is detected automatically.
 
 Settings are stored in `%APPDATA%\TextSnip\settings.json`.
+
+## Translation
+
+Translation uses Google Translate through the free endpoint its web widgets use. It is free and needs no key, but:
+
+- The recognized text is **sent to Google** over the internet. TextSnip asks for your permission once, before the first translation. To revoke it, set `TranslationAllowed` to `false` in the settings file.
+- It is not an official Google API, so Google may limit it (if you translate a lot in a short time) or change it. The code that talks to Google is isolated in `TranslationService.cs`, so it can be swapped for another service.
+- Recognition still uses the *recognition language*: to translate from Japanese, for example, the Japanese OCR language has to be installed and selected.
 
 ## Requirements
 
@@ -51,8 +66,8 @@ Run the tests with `dotnet test`.
 
 ## How it works
 
-- `src/TextSnip` is the Windows app (WinForms): the tray icon and menu, the global hotkey (`RegisterHotKey`), the full-screen selection overlay and the OCR call (`Windows.Media.Ocr`).
-- `src/TextSnip.Core` holds the logic that does not depend on Windows: cleaning the recognized text (`TextCleaner`) and the selection geometry (`PixelRect`). It is covered by unit tests in `tests/`.
+- `src/TextSnip` is the Windows app (WinForms): the tray icon and menu, the global hotkey (`RegisterHotKey`), the full-screen selection overlay and the OCR call (`Windows.Media.Ocr`), and the translation call and its window.
+- `src/TextSnip.Core` holds the logic that does not depend on Windows: rebuilding the structure of the recognized text from the position of each line (`TextLayout`), the selection geometry (`PixelRect`) and reading Google Translate's answer (`GoogleTranslateResponse`). It is covered by unit tests in `tests/`.
 - The capture is a screenshot of all monitors taken before the overlay appears, so what you select is exactly what you saw, and the overlay never ends up in the recognized image. Small selections are enlarged before recognition, which improves accuracy on small text.
 
 ## Limitations
@@ -63,7 +78,7 @@ Run the tests with `dotnet test`.
 
 ## Roadmap
 
-- [ ] Translate the copied text to a language you choose.
+- [x] Translate the selected text to a language you choose.
 - [ ] Fix spelling, accents and punctuation before copying.
 - [ ] Translate text directly on the screen with an overlay.
 - [ ] Configurable hotkey.

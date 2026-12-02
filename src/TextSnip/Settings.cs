@@ -15,6 +15,12 @@ internal sealed class Settings
     /// <summary>Join the lines of each paragraph instead of keeping the original line breaks.</summary>
     public bool JoinLines { get; set; }
 
+    /// <summary>Google language code to translate into (for example "es"). Null means the default for this PC.</summary>
+    public string? TranslateTo { get; set; }
+
+    /// <summary>The user agreed that text to translate is sent to Google. Asked once, before the first translation.</summary>
+    public bool TranslationAllowed { get; set; }
+
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "TextSnip",
