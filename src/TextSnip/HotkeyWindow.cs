@@ -3,34 +3,42 @@ using System.Runtime.InteropServices;
 namespace TextSnip;
 
 /// <summary>
-/// An invisible window that receives a system-wide hotkey (RegisterHotKey).
+/// An invisible window that receives system-wide hotkeys (RegisterHotKey).
 /// </summary>
 internal sealed class HotkeyWindow : NativeWindow, IDisposable
 {
     private const int WmHotkey = 0x0312;
-    private const int HotkeyId = 1;
 
     public const uint ModAlt = 0x0001;
     public const uint ModControl = 0x0002;
     public const uint ModShift = 0x0004;
     private const uint ModNoRepeat = 0x4000;
 
+    private readonly Dictionary<int, Action> _actions = [];
+
     public HotkeyWindow()
     {
         CreateHandle(new CreateParams());
     }
 
-    public event Action? Pressed;
+    /// <summary>Runs the action when the combination is pressed. Returns false when another program already owns it.</summary>
+    public bool Register(Keys key, uint modifiers, Action action)
+    {
+        var id = _actions.Count + 1;
+        if (!RegisterHotKey(Handle, id, modifiers | ModNoRepeat, (uint)key))
+        {
+            return false;
+        }
 
-    /// <summary>Returns false when another program already owns the combination.</summary>
-    public bool Register(Keys key, uint modifiers) =>
-        RegisterHotKey(Handle, HotkeyId, modifiers | ModNoRepeat, (uint)key);
+        _actions[id] = action;
+        return true;
+    }
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WmHotkey && (int)m.WParam == HotkeyId)
+        if (m.Msg == WmHotkey && _actions.TryGetValue((int)m.WParam, out var action))
         {
-            Pressed?.Invoke();
+            action();
         }
 
         base.WndProc(ref m);
@@ -40,7 +48,12 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
     {
         if (Handle != IntPtr.Zero)
         {
-            UnregisterHotKey(Handle, HotkeyId);
+            foreach (var id in _actions.Keys)
+            {
+                UnregisterHotKey(Handle, id);
+            }
+
+            _actions.Clear();
             DestroyHandle();
         }
     }

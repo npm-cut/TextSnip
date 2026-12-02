@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using TextSnip.Core;
 using Windows.Globalization;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
@@ -70,8 +71,8 @@ internal static class OcrService
         return OcrEngine.TryCreateFromUserProfileLanguages();
     }
 
-    /// <summary>Recognizes the text in the image, one visual line per line.</summary>
-    public static async Task<string> RecognizeAsync(Bitmap image, OcrEngine engine)
+    /// <summary>Recognizes the text in the image: every visual line with the box around its words.</summary>
+    public static async Task<IReadOnlyList<OcrLineBox>> RecognizeAsync(Bitmap image, OcrEngine engine)
     {
         using var prepared = Prepare(image, OcrEngine.MaxImageDimension);
         using var memory = new MemoryStream();
@@ -83,7 +84,15 @@ internal static class OcrService
         using var software = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
         var result = await engine.RecognizeAsync(software);
 
-        return string.Join("\n", result.Lines.Select(line => line.Text));
+        return result.Lines
+            .Where(line => line.Words.Count > 0)
+            .Select(line => new OcrLineBox(
+                line.Text,
+                line.Words.Min(w => w.BoundingRect.Left),
+                line.Words.Min(w => w.BoundingRect.Top),
+                line.Words.Max(w => w.BoundingRect.Right),
+                line.Words.Max(w => w.BoundingRect.Bottom)))
+            .ToList();
     }
 
     private static Bitmap Prepare(Bitmap source, uint maxDimension)
