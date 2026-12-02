@@ -46,7 +46,15 @@ public static partial class TextLayout
     /// Builds the text with the original structure. Blocks are separated by a blank line; when
     /// <paramref name="joinLines"/> is true, wrapped lines are merged into one, otherwise every visual line is kept.
     /// </summary>
-    public static string Format(IReadOnlyList<OcrLineBox> lines, bool joinLines)
+    public static string Format(IReadOnlyList<OcrLineBox> lines, bool joinLines) =>
+        Join(Blocks(lines, joinLines));
+
+    /// <summary>Joins block texts the way <see cref="Format"/> does: with a blank line between blocks.</summary>
+    public static string Join(IEnumerable<string> blocks) =>
+        string.Join(Environment.NewLine + Environment.NewLine, blocks);
+
+    /// <summary>The blocks of the text (titles, paragraphs, lists), in order.</summary>
+    public static IReadOnlyList<string> Blocks(IReadOnlyList<OcrLineBox> lines, bool joinLines)
     {
         var cleaned = lines
             .Select(l => l with { Text = Spaces().Replace(l.Text, " ").Trim() })
@@ -54,14 +62,26 @@ public static partial class TextLayout
             .ToList();
         var breaks = Classify(cleaned);
 
+        var blocks = new List<string>();
         var text = new StringBuilder();
+
+        void Finish()
+        {
+            if (text.Length > 0)
+            {
+                blocks.Add(text.ToString());
+            }
+
+            text.Clear();
+        }
+
         for (var i = 0; i < cleaned.Count; i++)
         {
             var line = cleaned[i].Text;
             switch (breaks[i])
             {
                 case LineBreak.Paragraph:
-                    text.Append(Environment.NewLine).Append(Environment.NewLine);
+                    Finish();
                     break;
                 case LineBreak.Line:
                     text.Append(Environment.NewLine);
@@ -80,7 +100,8 @@ public static partial class TextLayout
             text.Append(line);
         }
 
-        return text.ToString();
+        Finish();
+        return blocks;
     }
 
     /// <summary>Decides, for every line, how it is separated from the previous one.</summary>

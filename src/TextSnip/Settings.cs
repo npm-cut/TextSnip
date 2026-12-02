@@ -21,6 +21,15 @@ internal sealed class Settings
     /// <summary>The user agreed that text to translate is sent to Google. Asked once, before the first translation.</summary>
     public bool TranslationAllowed { get; set; }
 
+    /// <summary>Fix punctuation spacing, missing accents and OCR slips with the Windows spell checker.</summary>
+    public bool FixText { get; set; } = true;
+
+    /// <summary>Hotkey to copy text, such as "Ctrl+Alt+T". Null or invalid means the default.</summary>
+    public string? CopyHotkey { get; set; }
+
+    /// <summary>Hotkey to translate text, such as "Ctrl+Alt+Y". Null or invalid means the default.</summary>
+    public string? TranslateHotkey { get; set; }
+
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "TextSnip",

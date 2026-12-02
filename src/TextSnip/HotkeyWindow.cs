@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using TextSnip.Core;
 
 namespace TextSnip;
 
@@ -8,13 +9,10 @@ namespace TextSnip;
 internal sealed class HotkeyWindow : NativeWindow, IDisposable
 {
     private const int WmHotkey = 0x0312;
-
-    public const uint ModAlt = 0x0001;
-    public const uint ModControl = 0x0002;
-    public const uint ModShift = 0x0004;
     private const uint ModNoRepeat = 0x4000;
 
     private readonly Dictionary<int, Action> _actions = [];
+    private int _nextId = 1;
 
     public HotkeyWindow()
     {
@@ -22,16 +20,32 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
     }
 
     /// <summary>Runs the action when the combination is pressed. Returns false when another program already owns it.</summary>
-    public bool Register(Keys key, uint modifiers, Action action)
+    public bool Register(Hotkey hotkey, Action action)
     {
-        var id = _actions.Count + 1;
-        if (!RegisterHotKey(Handle, id, modifiers | ModNoRepeat, (uint)key))
+        if (!HotkeyKeys.TryGetKey(hotkey.Key, out var key))
+        {
+            return false;
+        }
+
+        var id = _nextId++;
+        if (!RegisterHotKey(Handle, id, (uint)hotkey.Modifiers | ModNoRepeat, (uint)key))
         {
             return false;
         }
 
         _actions[id] = action;
         return true;
+    }
+
+    /// <summary>Releases every hotkey, for example while the user is choosing new ones.</summary>
+    public void UnregisterAll()
+    {
+        foreach (var id in _actions.Keys)
+        {
+            UnregisterHotKey(Handle, id);
+        }
+
+        _actions.Clear();
     }
 
     protected override void WndProc(ref Message m)
@@ -48,12 +62,7 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
     {
         if (Handle != IntPtr.Zero)
         {
-            foreach (var id in _actions.Keys)
-            {
-                UnregisterHotKey(Handle, id);
-            }
-
-            _actions.Clear();
+            UnregisterAll();
             DestroyHandle();
         }
     }
@@ -63,4 +72,31 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+}
+
+/// <summary>Converts between WinForms keys and the key names stored in <see cref="Hotkey"/>.</summary>
+internal static class HotkeyKeys
+{
+    /// <summary>"T" -> Keys.T, "1" -> Keys.D1, "F8" -> Keys.F8, "Space" -> Keys.Space.</summary>
+    public static bool TryGetKey(string name, out Keys key)
+    {
+        if (name.Length == 1 && char.IsDigit(name[0]))
+        {
+            key = Keys.D0 + (name[0] - '0');
+            return true;
+        }
+
+        // Plain numbers would parse as raw key codes (Keys "1" is the left mouse button), so they never get here.
+        return Enum.TryParse(name, ignoreCase: true, out key) && Enum.IsDefined(key) && !IsModifier(key);
+    }
+
+    /// <summary>The name stored for a key: digits without the "D" (D1 -> "1"), everything else as WinForms names it.</summary>
+    public static string NameOf(Keys key) =>
+        key is >= Keys.D0 and <= Keys.D9 ? ((char)('0' + (key - Keys.D0))).ToString() : key.ToString();
+
+    public static bool IsModifier(Keys key) =>
+        key is Keys.ControlKey or Keys.LControlKey or Keys.RControlKey
+            or Keys.ShiftKey or Keys.LShiftKey or Keys.RShiftKey
+            or Keys.Menu or Keys.LMenu or Keys.RMenu
+            or Keys.LWin or Keys.RWin;
 }
