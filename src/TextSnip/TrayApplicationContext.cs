@@ -5,23 +5,20 @@ namespace TextSnip;
 
 /// <summary>
 /// The whole app lives in the system tray: a hotkey (or the menu) starts a capture, the selected area is
-/// read with OCR and the text is copied to the clipboard. A second hotkey also translates it.
+/// read with OCR and the text is copied to the clipboard. A second hotkey translates it instead.
 /// </summary>
 internal sealed class TrayApplicationContext : ApplicationContext
 {
-    private const Keys HotkeyKey = Keys.T;
-    private const uint HotkeyModifiers = HotkeyWindow.ModControl | HotkeyWindow.ModAlt;
-    private const string HotkeyText = "Ctrl+Alt+T";
-    private const Keys TranslateHotkeyKey = Keys.Y;
-    private const string TranslateHotkeyText = "Ctrl+Alt+Y";
-
     private readonly Settings _settings = Settings.Load();
     private readonly NotifyIcon _tray;
-    private readonly HotkeyWindow _hotkey = new();
+    private readonly HotkeyWindow _hotkeys = new();
     private readonly Icon _icon = AppIcon.Load();
+    private readonly ToolStripMenuItem _copyItem = new();
+    private readonly ToolStripMenuItem _translateItem = new();
     private OcrEngine? _engine;
     private string? _engineLanguageTag;
     private bool _busy;
+
     /// <summary>Open translation windows. They stay until closed, so several can be kept side by side.</summary>
     private readonly List<TranslationForm> _translationWindows = [];
 
@@ -31,7 +28,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _tray = new NotifyIcon
         {
             Icon = _icon,
-            Text = $"TextSnip ({HotkeyText})",
             Visible = true,
             ContextMenuStrip = BuildMenu(),
         };
@@ -46,43 +42,53 @@ internal sealed class TrayApplicationContext : ApplicationContext
         // Create the OCR engine now so the first capture does not pay for it.
         _ = GetEngine();
 
-        var copyHotkey = _hotkey.Register(HotkeyKey, HotkeyModifiers, () => _ = CaptureAsync(translate: false));
-        var translateHotkey = _hotkey.Register(TranslateHotkeyKey, HotkeyModifiers, () => _ = CaptureAsync(translate: true));
-        if (!copyHotkey || !translateHotkey)
+        var taken = RegisterHotkeys(CopyHotkey, TranslateHotkey);
+        UpdateHotkeyTexts();
+        if (taken.Count > 0)
         {
-            var taken = copyHotkey ? TranslateHotkeyText : translateHotkey ? HotkeyText : $"{HotkeyText} and {TranslateHotkeyText}";
-            Notify("Hotkey not available", $"{taken} is used by another program. You can still use the tray menu.");
+            Notify(
+                "Hotkey not available",
+                $"{string.Join(" and ", taken)} is used by another program. Choose another one in the tray menu (Change hotkeys).");
         }
         else if (!startedWithWindows)
         {
             Notify(
                 "TextSnip is running",
-                $"Press {HotkeyText} to copy text from the screen, or {TranslateHotkeyText} to translate it.");
+                $"Press {CopyHotkey} to copy text from the screen, or {TranslateHotkey} to translate it.");
         }
     }
+
+    private Hotkey CopyHotkey => Hotkey.ParseOr(_settings.CopyHotkey, Hotkey.DefaultCopy);
+
+    private Hotkey TranslateHotkey => Hotkey.ParseOr(_settings.TranslateHotkey, Hotkey.DefaultTranslate);
 
     private ContextMenuStrip BuildMenu()
     {
         var menu = new ContextMenuStrip();
 
-        menu.Items.Add($"Copy text from screen ({HotkeyText})", null, (_, _) => _ = CaptureAsync(translate: false));
-        menu.Items.Add($"Translate text from screen ({TranslateHotkeyText})", null, (_, _) => _ = CaptureAsync(translate: true));
+        _copyItem.Click += (_, _) => _ = CaptureAsync(translate: false);
+        _translateItem.Click += (_, _) => _ = CaptureAsync(translate: true);
+        menu.Items.Add(_copyItem);
+        menu.Items.Add(_translateItem);
         menu.Items.Add(new ToolStripSeparator());
 
-        var join = new ToolStripMenuItem("Join lines into paragraphs")
-        {
-            CheckOnClick = true,
-            Checked = _settings.JoinLines,
-        };
-        join.CheckedChanged += (_, _) =>
-        {
-            _settings.JoinLines = join.Checked;
-            _settings.Save();
-        };
-        menu.Items.Add(join);
-
+        menu.Items.Add(Toggle(
+            "Fix spelling and punctuation",
+            "Restores missing accents and fixes letters the OCR confuses, with the Windows spell checker (offline)",
+            () => _settings.FixText,
+            value => _settings.FixText = value));
+        menu.Items.Add(Toggle(
+            "Join lines into paragraphs",
+            null,
+            () => _settings.JoinLines,
+            value => _settings.JoinLines = value));
         menu.Items.Add(BuildLanguageMenu());
+        menu.Items.Add(new ToolStripSeparator());
+
         menu.Items.Add(BuildTranslateMenu());
+        menu.Items.Add(new ToolStripSeparator());
+
+        menu.Items.Add("Change hotkeys...", null, (_, _) => ChangeHotkeys());
 
         var startup = new ToolStripMenuItem("Start with Windows")
         {
@@ -113,21 +119,28 @@ internal sealed class TrayApplicationContext : ApplicationContext
         return menu;
     }
 
-    private ToolStripMenuItem BuildLanguageMenu()
+    private ToolStripMenuItem Toggle(string text, string? tooltip, Func<bool> get, Action<bool> set)
     {
-        var parent = new ToolStripMenuItem("Recognition language");
-        var items = new List<ToolStripMenuItem>();
-
-        void Add(string text, string? tag)
+        var item = new ToolStripMenuItem(text) { CheckOnClick = true, Checked = get(), ToolTipText = tooltip };
+        item.CheckedChanged += (_, _) =>
         {
-            var item = new ToolStripMenuItem(text)
-            {
-                Checked = string.Equals(_settings.OcrLanguageTag, tag, StringComparison.OrdinalIgnoreCase),
-            };
+            set(item.Checked);
+            _settings.Save();
+        };
+        return item;
+    }
+
+    /// <summary>A submenu of options where exactly one is checked.</summary>
+    private static ToolStripMenuItem Choice<T>(string text, IEnumerable<(string Text, T Value)> options, T current, Action<T> choose)
+    {
+        var parent = new ToolStripMenuItem(text);
+        var items = new List<ToolStripMenuItem>();
+        foreach (var (optionText, value) in options)
+        {
+            var item = new ToolStripMenuItem(optionText) { Checked = EqualityComparer<T>.Default.Equals(value, current) };
             item.Click += (_, _) =>
             {
-                _settings.OcrLanguageTag = tag;
-                _settings.Save();
+                choose(value);
                 foreach (var other in items)
                 {
                     other.Checked = other == item;
@@ -136,42 +149,96 @@ internal sealed class TrayApplicationContext : ApplicationContext
             items.Add(item);
             parent.DropDownItems.Add(item);
         }
-
-        Add("Automatic (my Windows languages)", null);
-        foreach (var language in OcrService.AvailableLanguages)
-        {
-            Add(language.DisplayName, language.LanguageTag);
-        }
-
-        parent.DropDownItems.Add(new ToolStripSeparator());
-        parent.DropDownItems.Add("Add more languages...", null, (_, _) => OpenLanguageSettings());
 
         return parent;
     }
 
-    private ToolStripMenuItem BuildTranslateMenu()
+    private ToolStripMenuItem BuildLanguageMenu()
     {
-        var parent = new ToolStripMenuItem("Translate to");
-        var current = _settings.TranslateTo ?? TranslationService.DefaultTarget;
-        var items = new List<ToolStripMenuItem>();
+        var options = new List<(string, string?)> { ("Automatic (my Windows languages)", null) };
+        options.AddRange(OcrService.AvailableLanguages.Select(l => (l.DisplayName, (string?)l.LanguageTag)));
 
-        foreach (var (code, name) in TranslationService.Languages)
+        var current = OcrService.AvailableLanguages
+            .FirstOrDefault(l => string.Equals(l.LanguageTag, _settings.OcrLanguageTag, StringComparison.OrdinalIgnoreCase))
+            ?.LanguageTag;
+        var parent = Choice("Recognition language", options, current, tag =>
         {
-            var item = new ToolStripMenuItem(name) { Checked = code == current };
-            item.Click += (_, _) =>
+            _settings.OcrLanguageTag = tag;
+            _settings.Save();
+        });
+
+        parent.DropDownItems.Add(new ToolStripSeparator());
+        parent.DropDownItems.Add("Add more languages...", null, (_, _) => OpenLanguageSettings());
+        return parent;
+    }
+
+    private ToolStripMenuItem BuildTranslateMenu() =>
+        Choice(
+            "Translate to",
+            TranslationService.Languages.Select(l => (l.Name, l.Code)),
+            _settings.TranslateTo ?? TranslationService.DefaultTarget,
+            code =>
             {
                 _settings.TranslateTo = code;
                 _settings.Save();
-                foreach (var other in items)
-                {
-                    other.Checked = other == item;
-                }
-            };
-            items.Add(item);
-            parent.DropDownItems.Add(item);
+            });
+
+    /// <summary>Registers both hotkeys. Returns the ones that another program already owns.</summary>
+    private List<Hotkey> RegisterHotkeys(Hotkey copy, Hotkey translate)
+    {
+        var taken = new List<Hotkey>();
+        if (!_hotkeys.Register(copy, () => _ = CaptureAsync(translate: false)))
+        {
+            taken.Add(copy);
         }
 
-        return parent;
+        if (!_hotkeys.Register(translate, () => _ = CaptureAsync(translate: true)))
+        {
+            taken.Add(translate);
+        }
+
+        return taken;
+    }
+
+    private void UpdateHotkeyTexts()
+    {
+        _copyItem.Text = $"Copy text from screen ({CopyHotkey})";
+        _translateItem.Text = $"Translate text from screen ({TranslateHotkey})";
+        _tray.Text = $"TextSnip ({CopyHotkey})";
+    }
+
+    private void ChangeHotkeys()
+    {
+        // The current hotkeys are released while the dialog is open, so pressing them records them instead of capturing.
+        _hotkeys.UnregisterAll();
+        try
+        {
+            using var dialog = new HotkeySettingsForm(CopyHotkey, TranslateHotkey);
+            if (dialog.ShowDialog() == DialogResult.OK)
+            {
+                var taken = RegisterHotkeys(dialog.Copy, dialog.Translate);
+                if (taken.Count == 0)
+                {
+                    _settings.CopyHotkey = dialog.Copy.ToString();
+                    _settings.TranslateHotkey = dialog.Translate.ToString();
+                    _settings.Save();
+                    UpdateHotkeyTexts();
+                    Notify("Hotkeys changed", $"Copy: {dialog.Copy}. Translate: {dialog.Translate}.");
+                    return;
+                }
+
+                _hotkeys.UnregisterAll();
+                Notify(
+                    "Hotkey not available",
+                    $"{string.Join(" and ", taken)} is used by another program. The previous hotkeys are kept.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Notify("Could not change the hotkeys", ex.Message);
+        }
+
+        RegisterHotkeys(CopyHotkey, TranslateHotkey);
     }
 
     /// <summary>
@@ -186,7 +253,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         var answer = MessageBox.Show(
             "To translate, TextSnip sends the recognized text to Google Translate over the internet.\n\n" +
-            $"Text recognition still happens on your PC, and plain copying ({HotkeyText}) never sends anything.\n\n" +
+            $"Text recognition still happens on your PC, and plain copying ({CopyHotkey}) never sends anything.\n\n" +
             "Allow translation with Google Translate?",
             "TextSnip translation",
             MessageBoxButtons.YesNo,
@@ -255,8 +322,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
             // Titles, paragraphs and lists keep their structure. Wrapped lines are always joined for translation:
             // a sentence cut in two by the layout translates badly.
-            var text = TextLayout.Format(lines, translate || _settings.JoinLines);
+            var blocks = TextLayout.Blocks(lines, translate || _settings.JoinLines);
+            if (_settings.FixText)
+            {
+                var language = engine.RecognizerLanguage.LanguageTag;
+                blocks = blocks.Select(b => SpellingService.Fix(b, language)).ToList();
+            }
 
+            var text = TextLayout.Join(blocks);
             if (text.Length == 0)
             {
                 Notify("No text found", "Try selecting a larger area or a different recognition language.");
@@ -304,7 +377,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
         }
 
-        // The translation is copied right away, like a plain capture; the window can also copy the original.
+        // The translation is copied right away, like a plain capture.
         try
         {
             Clipboard.SetDataObject(result.Text, copy: true, retryTimes: 5, retryDelay: 100);
@@ -366,7 +439,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 window.Close();
             }
 
-            _hotkey.Dispose();
+            _hotkeys.Dispose();
             _tray.Visible = false;
             _tray.Dispose();
             _icon.Dispose();

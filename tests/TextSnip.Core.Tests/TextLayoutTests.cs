@@ -104,6 +104,21 @@ public class TextLayoutTests
     }
 
     [Fact]
+    public void Blocks_are_the_titles_paragraphs_and_lists_in_order()
+    {
+        var lines = new[]
+        {
+            new OcrLineBox("Getting started", 10, 0, 300, 34),
+            new OcrLineBox("This guide explains how the", 0, 40, 500, 60),
+            new OcrLineBox("app works.", 0, 68, 200, 88),
+        };
+
+        Assert.Equal(
+            ["Getting started", "This guide explains how the app works."],
+            TextLayout.Blocks(lines, joinLines: true));
+    }
+
+    [Fact]
     public void Extra_spaces_and_empty_lines_are_removed()
     {
         var lines = new[]

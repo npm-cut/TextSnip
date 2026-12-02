@@ -4,7 +4,7 @@
 
 A small Windows tray app that copies text from anywhere on your screen. Press a hotkey, drag a rectangle over the text you want (a video, an image, a PDF that cannot be selected, a dialog box) and it lands on your clipboard.
 
-It can also **translate** what you select: the translation appears in a small window right next to it.
+It can also **translate** what you select, showing the translation in a small window right next to it, and it fixes the typical OCR mistakes (missing accents, letters such as `l`, `I` and `1` mixed up, misplaced spaces around punctuation) before copying.
 
 Recognition runs entirely on your PC with the OCR engine built into Windows, and plain copying never uploads anything. Only translation goes online (see [Translation](#translation)). No account or API key is needed.
 
@@ -13,7 +13,7 @@ Recognition runs entirely on your PC with the OCR engine built into Windows, and
 ## Usage
 
 1. Start `TextSnip`; it sits in the system tray.
-2. Press **Ctrl+Alt+T** (or click the tray icon). The screen freezes and dims.
+2. Press **Ctrl+Alt+T** (or click the tray icon). The screen freezes and dims. Both hotkeys can be changed in the tray menu (**Change hotkeys...**).
 3. Drag over the text. Press **Esc** or right-click to cancel.
 4. The text is copied and a notification shows a preview.
 
@@ -24,9 +24,11 @@ TextSnip keeps the structure of the text: titles, paragraphs and list items stay
 Tray menu options:
 
 - **Start with Windows**: runs TextSnip when you sign in, silently and without admin rights. It is stored in your own user profile and you can turn it off here at any time. It is only available when you run `TextSnip.exe` (not through `dotnet run`), and if you move the `.exe` afterwards, switch the option off and on again.
+- **Fix spelling and punctuation** (on by default): before copying or translating, fixes the spacing around punctuation (`hola , amigo` → `hola, amigo`), restores missing accents (`cancion` → `canción`) and fixes letters the OCR confuses (`vvindow` → `window`, `c0mputer` → `computer`). It uses the spell checker built into Windows, offline, with the dictionaries of the languages installed in Windows. It only changes a word when the fix is clearly the same word, so names and technical terms are left alone; it cannot fix grammar (for example *llego* vs *llegó*, which are both real words).
 - **Join lines into paragraphs**: merges the lines that are only wrapped (same sentence) and rejoins words split with a hyphen at the end of a line, while titles, paragraphs and list items stay separate. Off by default, which keeps every line break. Translation always joins them, because a sentence cut in two translates badly.
 - **Recognition language**: pick one of the OCR languages installed in Windows, or leave it on automatic to use your Windows languages.
 - **Translate to**: the language translations are written in. The original language is detected automatically.
+- **Change hotkeys...**: click a box and press the combination you want for copying and for translating. It needs Ctrl, Alt or Win. If another program already uses it, TextSnip says so and keeps the previous one.
 
 Settings are stored in `%APPDATA%\TextSnip\settings.json`.
 
@@ -66,8 +68,8 @@ Run the tests with `dotnet test`.
 
 ## How it works
 
-- `src/TextSnip` is the Windows app (WinForms): the tray icon and menu, the global hotkey (`RegisterHotKey`), the full-screen selection overlay and the OCR call (`Windows.Media.Ocr`), and the translation call and its window.
-- `src/TextSnip.Core` holds the logic that does not depend on Windows: rebuilding the structure of the recognized text from the position of each line (`TextLayout`), the selection geometry (`PixelRect`) and reading Google Translate's answer (`GoogleTranslateResponse`). It is covered by unit tests in `tests/`.
+- `src/TextSnip` is the Windows app (WinForms): the tray icon and menu, the global hotkey (`RegisterHotKey`), the full-screen selection overlay, the OCR call (`Windows.Media.Ocr`), the Windows spell checker (`ISpellChecker`), and the translation call and its window.
+- `src/TextSnip.Core` holds the logic that does not depend on Windows: rebuilding the structure of the recognized text from the position of each line (`TextLayout`), the cautious spelling and punctuation fixes (`TextFixer`), the hotkeys (`Hotkey`), the selection geometry (`PixelRect`) and reading Google Translate's answer (`GoogleTranslateResponse`). It is covered by unit tests in `tests/`.
 - The capture is a screenshot of all monitors taken before the overlay appears, so what you select is exactly what you saw, and the overlay never ends up in the recognized image. Small selections are enlarged before recognition, which improves accuracy on small text.
 
 ## Limitations
@@ -79,9 +81,8 @@ Run the tests with `dotnet test`.
 ## Roadmap
 
 - [x] Translate the selected text to a language you choose.
-- [ ] Fix spelling, accents and punctuation before copying.
-- [ ] Translate text directly on the screen with an overlay.
-- [ ] Configurable hotkey.
+- [x] Fix spelling, accents and punctuation before copying.
+- [x] Configurable hotkey.
 
 ## License
 

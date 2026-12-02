@@ -71,10 +71,15 @@ internal static class OcrService
         return OcrEngine.TryCreateFromUserProfileLanguages();
     }
 
-    /// <summary>Recognizes the text in the image: every visual line with the box around its words.</summary>
+    /// <summary>
+    /// Recognizes the text in the image: every visual line with the box around its words, in pixels of
+    /// <paramref name="image"/> (not of the enlarged copy the engine reads).
+    /// </summary>
     public static async Task<IReadOnlyList<OcrLineBox>> RecognizeAsync(Bitmap image, OcrEngine engine)
     {
         using var prepared = Prepare(image, OcrEngine.MaxImageDimension);
+        var sx = image.Width / (double)prepared.Width;
+        var sy = image.Height / (double)prepared.Height;
         using var memory = new MemoryStream();
         prepared.Save(memory, ImageFormat.Png);
         memory.Position = 0;
@@ -88,10 +93,10 @@ internal static class OcrService
             .Where(line => line.Words.Count > 0)
             .Select(line => new OcrLineBox(
                 line.Text,
-                line.Words.Min(w => w.BoundingRect.Left),
-                line.Words.Min(w => w.BoundingRect.Top),
-                line.Words.Max(w => w.BoundingRect.Right),
-                line.Words.Max(w => w.BoundingRect.Bottom)))
+                line.Words.Min(w => w.BoundingRect.Left) * sx,
+                line.Words.Min(w => w.BoundingRect.Top) * sy,
+                line.Words.Max(w => w.BoundingRect.Right) * sx,
+                line.Words.Max(w => w.BoundingRect.Bottom) * sy))
             .ToList();
     }
 
